@@ -15,7 +15,7 @@ Cross-platform desktop application for the Bongo Cat ESP32 project, bringing the
 ## 🛠️ Development Setup
 
 ### Prerequisites
-- Node.js 16 or higher
+- Node.js 24 or higher
 - npm or yarn
 - ESP32 Bongo Cat device
 
@@ -25,7 +25,11 @@ Cross-platform desktop application for the Bongo Cat ESP32 project, bringing the
 cd bongo-cat-electron
 
 # Install dependencies
-npm install
+npm ci
+
+# Run unit tests and Mac smoke tests with keyboard capture stubbed out
+npm test
+npm run test:smoke
 
 # Run in development mode
 npm run dev
@@ -37,10 +41,22 @@ npm run build
 npm run build:mac
 ```
 
+The Mac build uses the universal Node-API binary included with SerialPort.
+On macOS, npm install uses clang and Node headers to build a universal
+Core Graphics counter. WPM uses aggregate key-down counts, including
+navigation keys, without inspecting characters.
+
+Live WPM estimates five keystrokes per word over the most recent five
+seconds of typing. The display goes to zero after one second of inactivity.
+Pauses up to 2.5 seconds count toward your pace when you resume. Longer
+breaks start a fresh estimate.
+The npm overrides pin security fixes in the build tools. Retest both Mac
+architectures when updating electron-builder or removing those pins.
+
 ## 📱 Usage
 
 1. **Connect ESP32** - Plug in your Bongo Cat ESP32 device
-2. **Select Port** - Choose the correct serial port from the dropdown
+2. On Mac, the app automatically connects to `/dev/tty.usbserial-1120` at launch if available. Otherwise, **Select Port** - Choose the correct serial port from the dropdown
 3. **Connect** - Click connect to establish communication
 4. **Start Monitoring** - Begin tracking keyboard and system stats
 5. **Enjoy** - Watch your Bongo Cat react to your coding activity!
@@ -79,7 +95,6 @@ export APPLE_ID_PASSWORD="app-specific-password"
 ## 🚨 Permissions
 
 On macOS, the app will request permissions for:
-- **Input Monitoring** - For keyboard tracking
 - **System Events** - For system stats monitoring
 - **USB/Serial Devices** - For ESP32 communication
 

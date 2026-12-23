@@ -11,9 +11,10 @@ class KeyboardMonitor {
         this.keyboardListener = null;
         this.isMonitoring = false;
         
-        // WPM calculation data - FAST RESPONSE LIKE PYTHON APP
         this.keystrokes = [];
-        this.maxKeystrokeAge = 60000; // 60 seconds for WPM calculation
+        this.maxKeystrokeAge = 60000; // Retain a minute for session analytics.
+        this.wpmWindow = 5000;
+        this.burstTimeout = 2500;
         this.wpmUpdateInterval = 80; // 12 FPS like Python app (was 1000ms)
         this.wpmTimer = null;
         
@@ -25,11 +26,7 @@ class KeyboardMonitor {
             lastKeystrokeTime: 0
         };
         
-        // FAST ANIMATION TIMING - Like Python app
-        this.lastWPMUpdate = 0;
-        this.wpmUpdateThrottle = 50; // Very fast updates during typing (was 500ms)
         this.idleTimeout = 1000; // 1 second idle timeout like Python app
-        this.typingActive = false; // Track active typing state
         
         // Fallback mode flag
         this.fallbackMode = false;
@@ -49,36 +46,21 @@ class KeyboardMonitor {
             }
 
             console.log('Starting keyboard monitoring...');
-            console.log('⚠️ Note: Keyboard monitoring may require elevated permissions on Windows');
-
-            // Use global keyboard listener for real keystroke detection
-    
-            
-            try {
-                // Initialize the global keyboard listener
-                this.keyboardListener = new GlobalKeyboardListener();
-                
-                // Add event listener for key down events
-                this.keyboardListener.addListener((event, name) => {
-                    if (event.state === 'DOWN') {
-                        this.handleKeyPress({ name });
-                    }
-                });
-                
-
-                
-            } catch (error) {
-                this.handlePermissionError(error);
-            }
-
-            // Set up key event handlers
-            this.setupKeyEventHandlers();
-
-            // Start WPM calculation timer
-            this.startWPMCalculation();
-
-            // Reset session data
             this.resetSession();
+            this.fallbackMode = false;
+            if (process.platform === 'darwin') {
+                this.readCount = this.loadMacCounter();
+                this.previousCount = this.readCount();
+            } else {
+                const listener = new GlobalKeyboardListener();
+                this.keyboardListener = listener;
+                listener.addListener(event => {
+                    if (event.state === 'DOWN') this.handleKeyPress(event);
+                }).catch(error => {
+                    if (this.keyboardListener === listener) this.handlePermissionError(error);
+                });
+            }
+            this.startWPMCalculation();
 
             this.isMonitoring = true;
             console.log('✅ Keyboard monitoring started successfully');
@@ -88,10 +70,7 @@ class KeyboardMonitor {
 
         } catch (error) {
             console.error('❌ Failed to start keyboard monitoring:', error);
-            console.error('💡 Possible solutions:');
-            console.error('   1. Run Electron app as administrator');
-            console.error('   2. Check Windows permissions for global key listening');
-            console.error('   3. Ensure antivirus is not blocking the app');
+            this.eventEmitter.emit('keyboard-fallback', { message: 'WPM unavailable' });
             throw new Error(`Keyboard monitoring failed: ${error.message}`);
         }
     }
@@ -108,21 +87,13 @@ class KeyboardMonitor {
 
             console.log('Stopping keyboard monitoring...');
 
-            // Stop global keyboard listener
-            if (this.keyboardListener && this.keyboardListener.kill) {
-                this.keyboardListener.kill();
-                this.keyboardListener = null;
-            }
-
-        // Stop WPM timer
-        if (this.wpmTimer) {
             clearInterval(this.wpmTimer);
             this.wpmTimer = null;
-        }
-        
-
-
             this.isMonitoring = false;
+            const listener = this.keyboardListener;
+            this.keyboardListener = null;
+            this.readCount = null;
+            listener?.kill();
             console.log('Keyboard monitoring stopped');
 
             return { success: true };
@@ -133,12 +104,16 @@ class KeyboardMonitor {
         }
     }
 
-    /**
-     * Setup keyboard event handlers - now using global keyboard listener
-     */
-    setupKeyEventHandlers() {
-        
-        // Event handlers are set up in the keyboardListener.addListener() call
+    loadMacCounter() {
+        return require('./mac-key-count.node');
+    }
+
+    pollMacCounter() {
+        const count = this.readCount();
+        const delta = count - this.previousCount;
+        this.previousCount = count;
+        // Rebase after a session reset or a long suspension.
+        if (delta > 0 && delta <= 100) this.recordKeystrokes(delta);
     }
 
     /**
@@ -170,74 +145,22 @@ class KeyboardMonitor {
      * Simulate typing activity when triggered manually
      */
     simulateTypingActivity() {
-        console.log('⌨️ Typing activity detected');
-        const now = Date.now();
-        
-        // Add a keystroke to the buffer
-        this.keystrokes.push({
-            timestamp: now,
-            key: 'MANUAL_INPUT'
-        });
-        
-        // Update session data
-        this.currentSession.totalKeystrokes++;
-        this.currentSession.lastKeystrokeTime = now;
-        
-        if (!this.currentSession.startTime) {
-            this.currentSession.startTime = now;
-
-        }
-        
-        // Calculate and emit WPM
+        this.recordKeystrokes(1);
         this.calculateAndEmitWPM();
     }
 
-    /**
-     * Handle individual key press - IMMEDIATE RESPONSE LIKE PYTHON APP
-     */
-    handleKeyPress(keyEvent) {
-        try {
-            const now = Date.now();
-            
+    handleKeyPress(event) {
+        if (!this.getTypingKey(event)) return;
+        this.recordKeystrokes(1);
+        this.calculateAndEmitWPM();
+    }
 
-            
-            // Filter out non-typing keys (modifiers, function keys, etc.)
-            const typingKeyResult = this.getTypingKey(keyEvent);
-            if (!typingKeyResult) {
-                return;
-            }
-
-            // Record keystroke with the actual key name
-            this.keystrokes.push({
-                timestamp: now,
-                key: typingKeyResult
-            });
-
-            // Update session data
-            this.currentSession.totalKeystrokes++;
-            this.currentSession.lastKeystrokeTime = now;
-            
-            // IMMEDIATE TYPING ACTIVATION - Like Python app
-            if (!this.typingActive) {
-                this.typingActive = true;
-    
-            }
-
-            // Set session start time if this is the first keystroke
-            if (!this.currentSession.startTime) {
-                this.currentSession.startTime = now;
-    
-            }
-
-            // FAST WPM UPDATES during active typing - No throttling like Python app
-            this.calculateAndEmitWPM();
-
-            // Clean old keystrokes to prevent memory buildup
-            this.cleanOldKeystrokes();
-
-        } catch (error) {
-            console.error('Error handling key press:', error);
-        }
+    recordKeystrokes(count) {
+        const now = Date.now();
+        for (let i = 0; i < count; i++) this.keystrokes.push({ timestamp: now });
+        this.currentSession.totalKeystrokes += count;
+        this.currentSession.lastKeystrokeTime = now;
+        this.currentSession.startTime ??= now;
     }
 
     /**
@@ -327,7 +250,7 @@ class KeyboardMonitor {
         const modifierKeys = [
             'LEFT CTRL', 'RIGHT CTRL', 'LEFT ALT', 'RIGHT ALT',
             'LEFT SHIFT', 'RIGHT SHIFT', 'LEFT META', 'RIGHT META',
-            'CAPS LOCK', 'TAB', 'ESC', 'INSERT', 'DELETE',
+            'CAPS LOCK', 'BACKSPACE', 'TAB', 'ESC', 'INSERT', 'DELETE',
             'HOME', 'END', 'PAGE UP', 'PAGE DOWN',
             'CTRL', 'ALT', 'SHIFT', 'META', 'CMD', 'COMMAND'
         ];
@@ -360,7 +283,7 @@ class KeyboardMonitor {
                         key.includes('CLICK') || key.includes('SCROLL'));
 
         // Additional safety check for numeric keys that might be mouse buttons
-        if (/^[0-9]+$/.test(key)) {
+        if (/^[0-9]{2,}$/.test(key)) {
             return false;
         }
 
@@ -376,116 +299,47 @@ class KeyboardMonitor {
         }
         
         this.wpmTimer = setInterval(() => {
-            this.checkIdleTimeout(); // Check for idle state like Python app
+            if (this.readCount) this.pollMacCounter();
             this.calculateAndEmitWPM();
-            this.cleanOldKeystrokes();
         }, this.wpmUpdateInterval);
     }
-    
-    /**
-     * Check for idle timeout - IMMEDIATE ANIMATION STOP LIKE PYTHON APP
-     */
-    checkIdleTimeout() {
-        const now = Date.now();
-        const timeSinceLastKey = now - this.currentSession.lastKeystrokeTime;
-        
-        // If typing was active but now idle (1 second timeout like Python app)
-        if (this.typingActive && timeSinceLastKey > this.idleTimeout) {
-            this.typingActive = false;
-            this.currentSession.currentWPM = 0;
 
-            
-            // Emit immediate idle state
-            this.calculateAndEmitWPM();
-        }
-    }
-
-    /**
-     * Calculate current WPM and emit update - RESPONSIVE LIKE PYTHON APP
-     */
     calculateAndEmitWPM() {
         try {
-            const now = Date.now();
-            const wpm = this.typingActive ? this.calculateWPM(now) : 0; // Force 0 WPM when idle
-            
-            this.currentSession.currentWPM = wpm;
-
-            // Emit typing stats with proper active state like Python app
-            const statsData = {
-                wpm: wpm,
-                totalKeystrokes: this.currentSession.totalKeystrokes,
-                sessionDuration: this.currentSession.startTime ? 
-                    Math.round((now - this.currentSession.startTime) / 1000) : 0,
-                lastKeystroke: this.currentSession.lastKeystrokeTime,
-                isActive: this.typingActive // Use actual typing state like Python app
-            };
-            
-            // Enhanced debug logging for WPM troubleshooting
-            if (this.typingActive || wpm > 0) {
-                const recentCount = Math.min(this.keystrokes.length, 8);
-    
-            }
-            
-            this.eventEmitter.emit('typing-stats', statsData);
-
+            const stats = this.getCurrentStats();
+            this.currentSession.currentWPM = stats.wpm;
+            this.eventEmitter.emit('typing-stats', stats);
         } catch (error) {
             console.error('❌ Error calculating WPM:', error);
         }
     }
 
-    /**
-     * Calculate Words Per Minute - EXACT PYTHON APP ALGORITHM
-     */
     calculateWPM(currentTime = Date.now()) {
-        // Clean old keystrokes first
-        this.cleanOldKeystrokes(currentTime);
+        const keys = this.keystrokes;
+        if (keys.length < 2) return 0;
 
-        // Need at least 2 keystrokes like Python app
-        if (this.keystrokes.length < 2) {
-            return 0;
-        }
+        const last = keys[keys.length - 1].timestamp;
+        if (currentTime - last > this.idleTimeout) return 0;
 
-        // PYTHON APP METHOD: Only use last 8 keystrokes for responsive calculation
-        const recentKeystrokes = this.keystrokes.slice(-8);
-        
-        if (recentKeystrokes.length < 2) {
-            return 0;
-        }
-
-        // Calculate time span from oldest to newest of recent keystrokes
-        const oldestTime = recentKeystrokes[0].timestamp;
-        const timeSpanMs = currentTime - oldestTime;
-        const timeSpanSeconds = timeSpanMs / 1000;
-        
-        // Minimum time span like Python app (0.4 seconds)
-        if (timeSpanSeconds < 0.4) {
-            return 0;
+        // Anchor the window to the newest sample so UI refreshes don't change the rate.
+        // Include short thinking pauses, but start fresh after a longer break.
+        let first = keys.length - 1;
+        while (first > 0) {
+            const prior = keys[first - 1].timestamp;
+            if (last - prior > this.wpmWindow ||
+                keys[first].timestamp - prior > this.burstTimeout) break;
+            first--;
         }
 
-        // Industry standard WPM calculation: (keystrokes ÷ 5) ÷ time_in_minutes
-        const keystrokeCount = recentKeystrokes.length;
-        const charsPerWord = 5.0; // Standard definition
-        const timeInMinutes = timeSpanSeconds / 60;
-        const rawWPM = (keystrokeCount / charsPerWord) / timeInMinutes;
-        
-        // PYTHON APP SMOOTHING: Weighted average with previous WPM
-        if (!this.previousWPM) {
-            this.previousWPM = 0;
-        }
-        
-        let smoothedWPM;
-        if (this.previousWPM > 0) {
-            // 60% previous + 40% new (like Python app)
-            smoothedWPM = (this.previousWPM * 0.6) + (rawWPM * 0.4);
-        } else {
-            smoothedWPM = rawWPM;
-        }
-        
-        // Cache for next calculation
-        this.previousWPM = smoothedWPM;
-        
-        // Cap at maximum realistic WPM
-        return Math.min(Math.round(smoothedWPM * 10) / 10, 200);
+        const start = keys[first].timestamp;
+        const elapsed = last - start;
+        if (elapsed < 400) return 0; // Avoid extrapolating from a quick tap.
+
+        // The first sample starts the clock. On macOS it can be a whole
+        // batch of keys, all pressed before the measured interval.
+        while (keys[first].timestamp === start) first++;
+        const wpm = (keys.length - first) * 60000 / (5 * elapsed);
+        return Math.round(wpm * 10) / 10;
     }
 
     /**
@@ -509,8 +363,6 @@ class KeyboardMonitor {
             lastKeystrokeTime: 0
         };
         this.keystrokes = [];
-        this.typingActive = false; // Reset typing state
-        this.previousWPM = 0; // Reset WPM smoothing cache
         console.log('Typing session reset');
     }
 
@@ -519,6 +371,7 @@ class KeyboardMonitor {
      */
     getCurrentStats() {
         const now = Date.now();
+        this.cleanOldKeystrokes(now);
         const wpm = this.calculateWPM(now);
         
         return {
@@ -535,8 +388,9 @@ class KeyboardMonitor {
     /**
      * Check if user has typed recently
      */
-    isRecentlyActive(currentTime = Date.now(), threshold = 5000) {
-        return (currentTime - this.currentSession.lastKeystrokeTime) < threshold;
+    isRecentlyActive(currentTime = Date.now(), threshold = this.idleTimeout) {
+        return this.currentSession.totalKeystrokes > 0 &&
+            currentTime - this.currentSession.lastKeystrokeTime <= threshold;
     }
 
     /**
@@ -646,7 +500,7 @@ class KeyboardMonitor {
     getStatus() {
         return {
             isMonitoring: this.isMonitoring,
-            hasListener: this.keyboardListener !== null,
+            hasListener: !!(this.readCount || this.keyboardListener),
             isGlobalListener: this.keyboardListener && this.keyboardListener.kill !== undefined,
             fallbackMode: this.fallbackMode,
             sessionActive: this.currentSession.startTime !== null,

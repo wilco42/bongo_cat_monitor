@@ -58,3 +58,4 @@ temp/
 # Electron specific
 app/node_modules/
 app/dist/
+/src/mac-key-count.node

@@ -1,4 +1,5 @@
-const Store = require('electron-store');
+const Store = require('electron-store').default;
+const startMinimized = process.platform === 'darwin';
 
 /**
  * Settings Manager for Bongo Cat Electron App
@@ -26,7 +27,7 @@ class SettingsManager {
                 },
                 startMinimized: {
                     type: 'boolean',
-                    default: false
+                    default: startMinimized
                 },
                 lastUsedPort: {
                     type: 'string',
@@ -80,7 +81,7 @@ class SettingsManager {
             updateInterval: 1000,
             autoConnect: false,
             minimizeToTray: true,
-            startMinimized: false,
+            startMinimized,
             lastUsedPort: '',
             esp32Settings: {
                 baudRate: 115200,
@@ -204,7 +205,7 @@ class SettingsManager {
      * Check if app should start minimized
      */
     shouldStartMinimized() {
-        return this.get('startMinimized', false);
+        return this.get('startMinimized', startMinimized);
     }
 
     /**

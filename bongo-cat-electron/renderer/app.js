@@ -34,20 +34,17 @@ let currentPort = null;
 // Initialize the application
 async function initializeApp() {
     try {
-        const platform = await window.electronAPI.getPlatform();
-        const version = await window.electronAPI.getAppVersion();
-        
-
-        
-        // Load settings
-        await loadSettings();
-        
-        // Refresh serial ports
-        await refreshSerialPorts();
-        
-        // Set up event listeners
         setupEventListeners();
-        
+        const platform = await window.electronAPI.getPlatform();
+        await loadSettings();
+        await refreshSerialPorts();
+
+        const startupPort = '/dev/tty.usbserial-1120';
+        if (platform === 'darwin' && Array.from(portSelect.options).some(o => o.value === startupPort)) {
+            portSelect.value = startupPort;
+            await toggleConnection();
+        }
+
         // Update time display
         updateTimeDisplay();
         setInterval(updateTimeDisplay, 1000);
@@ -83,25 +80,26 @@ function setupEventListeners() {
     });
     
     // Electron API event listeners
-    window.electronAPI.onConnectionChange((event, data) => {
+    window.electronAPI.onConnectionChange((data) => {
         updateConnectionStatus(data.connected, data.port);
     });
     
-    window.electronAPI.onSystemStats((event, stats) => {
+    window.electronAPI.onSystemStats((stats) => {
         updateSystemStats(stats);
     });
     
-    window.electronAPI.onTypingStats((event, stats) => {
+    window.electronAPI.onTypingStats((stats) => {
 
         updateTypingStats(stats);
     });
     
-    window.electronAPI.onKeyboardFallback((event, data) => {
-        console.log('⚠️ Keyboard fallback mode activated');
+    window.electronAPI.onKeyboardFallback((data) => {
+        wpmValue.textContent = 'WPM unavailable';
+        wpmValue.title = data.message;
 
     });
     
-    window.electronAPI.onSerialData((event, data) => {
+    window.electronAPI.onSerialData((data) => {
 
     });
     
@@ -137,6 +135,10 @@ async function refreshSerialPorts() {
 
 // Toggle device connection
 async function toggleConnection() {
+    if (connectBtn.disabled) return;
+    connectBtn.disabled = true;
+    portSelect.disabled = true;
+    refreshBtn.disabled = true;
     try {
         if (isConnected) {
             // Disconnect
@@ -162,7 +164,11 @@ async function toggleConnection() {
         }
     } catch (error) {
         console.error('Connection error:', error);
-
+        connectionInfo.querySelector('p').textContent = 'Connection failed. Check the device and try again.';
+    } finally {
+        connectBtn.disabled = false;
+        portSelect.disabled = false;
+        refreshBtn.disabled = false;
     }
 }
 
@@ -179,13 +185,13 @@ function updateConnectionStatus(connected, port) {
         statusText.textContent = `Connected to ${port}`;
         connectBtn.textContent = 'Disconnect';
         connectBtn.className = 'btn btn-danger';
-        connectionInfo.innerHTML = `<p>Connected to ESP32 on port ${port}</p>`;
+        connectionInfo.querySelector('p').textContent = `Connected to ESP32 on port ${port}`;
     } else {
         statusDot.className = 'status-dot disconnected';
         statusText.textContent = 'Disconnected';
         connectBtn.textContent = 'Connect';
         connectBtn.className = 'btn btn-primary';
-        connectionInfo.innerHTML = '<p>Select a port and click Connect to start monitoring</p>';
+        connectionInfo.querySelector('p').textContent = 'Select a port and click Connect to start monitoring';
     }
 }
 

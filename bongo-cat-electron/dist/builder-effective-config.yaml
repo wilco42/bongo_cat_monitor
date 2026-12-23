@@ -24,4 +24,8 @@ win:
   target: nsis
 linux:
   target: AppImage
-electronVersion: 28.3.3
+asarUnpack:
+  - src/mac-key-count.node
+  - node_modules/node-global-key-listener/bin/**
+npmRebuild: false
+electronVersion: 45.8.2

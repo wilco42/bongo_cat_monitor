@@ -1,6 +1,6 @@
 {
   "name": "bongo-cat-electron",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "description": "Cross-platform Bongo Cat desktop application for Mac and other platforms",
   "main": "main.js",
   "scripts": {
@@ -10,7 +10,11 @@
     "build:mac": "electron-builder --mac",
     "build:win": "electron-builder --win",
     "build:linux": "electron-builder --linux",
-    "dist": "electron-builder --publish=never"
+    "dist": "electron-builder --publish=never",
+    "test": "node --test test/*.test.js",
+    "prebuild:mac": "node prepare-helper.js",
+    "postinstall": "node prepare-helper.js",
+    "test:smoke": "electron test/smoke.js && electron test/smoke.js --shutdown"
   },
   "keywords": [
     "bongo-cat",
@@ -22,15 +26,14 @@
   "author": "Bongo Cat Team",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^28.0.0",
-    "electron-builder": "^24.9.1"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "dependencies": {
-    "electron-store": "^8.1.0",
-    "keypress": "^0.2.1",
+    "electron-store": "^12.0.0",
     "node-global-key-listener": "^0.3.0",
-    "serialport": "^12.0.0",
-    "systeminformation": "^5.21.22"
+    "serialport": "^13.0.0",
+    "systeminformation": "^6.2.1"
   },
   "build": {
     "appId": "com.bongocat.electron",
@@ -65,7 +68,22 @@
     },
     "linux": {
       "target": "AppImage"
-    }
+    },
+    "asarUnpack": [
+      "src/mac-key-count.node",
+      "node_modules/node-global-key-listener/bin/**"
+    ],
+    "npmRebuild": false
   },
-  "type": "commonjs"
+  "type": "commonjs",
+  "overrides": {
+    "plist": "5.0.1",
+    "minimatch@9": "11.0.22",
+    "minimatch@10": "11.0.22",
+    "semver@7": "7.8.6",
+    "tar": "8.1.12"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
 }

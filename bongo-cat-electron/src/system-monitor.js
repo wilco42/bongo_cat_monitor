@@ -1,4 +1,5 @@
 const si = require('systeminformation');
+const { readMemory } = require('./memory');
 
 /**
  * System Monitor
@@ -9,7 +10,7 @@ class SystemMonitor {
         this.eventEmitter = eventEmitter;
         this.isMonitoring = false;
         this.monitoringInterval = null;
-        this.updateInterval = 1000; // Default 1 second
+        this.intervalMs = 1000; // Default 1 second
         
         // Cache for system stats
         this.lastStats = {
@@ -35,11 +36,15 @@ class SystemMonitor {
                 return { success: true };
             }
 
-            this.updateInterval = interval;
+            this.intervalMs = interval;
             console.log(`Starting system monitoring with ${interval}ms interval`);
 
             // Get initial system info
+            this.isMonitoring = true;
+            const generation = Symbol();
+            this.generation = generation;
             await this.updateSystemStats();
+            if (!this.isMonitoring || this.generation !== generation) return { success: false };
 
             // Start monitoring loop
             this.monitoringInterval = setInterval(async () => {
@@ -48,9 +53,8 @@ class SystemMonitor {
                 } catch (error) {
                     console.error('Error in monitoring loop:', error);
                 }
-            }, this.updateInterval);
+            }, this.intervalMs);
 
-            this.isMonitoring = true;
             console.log('System monitoring started successfully');
             
             return { success: true };
@@ -98,7 +102,7 @@ class SystemMonitor {
             const cpuUsage = cpuLoad.currentLoad || 0;
 
             // Get memory usage
-            const memoryInfo = await si.mem();
+            const memoryInfo = await readMemory();
             const memoryUsage = ((memoryInfo.used / memoryInfo.total) * 100) || 0;
 
             // Smooth CPU readings to reduce fluctuation
@@ -162,7 +166,7 @@ class SystemMonitor {
                 networkInterfaces
             ] = await Promise.all([
                 si.cpu(),
-                si.mem(),
+                readMemory(),
                 si.osInfo(),
                 si.system(),
                 si.diskLayout(),
@@ -231,7 +235,7 @@ class SystemMonitor {
                 networkStats
             ] = await Promise.all([
                 si.currentLoad(),
-                si.mem(),
+                readMemory(),
                 si.processes(),
                 si.disksIO(),
                 si.networkStats()
@@ -299,7 +303,7 @@ class SystemMonitor {
             throw new Error('Interval must be between 100ms and 10000ms');
         }
 
-        this.updateInterval = newInterval;
+        this.intervalMs = newInterval;
         
         if (this.isMonitoring) {
             // Restart monitoring with new interval
@@ -316,7 +320,7 @@ class SystemMonitor {
     getStatus() {
         return {
             isMonitoring: this.isMonitoring,
-            interval: this.updateInterval,
+            interval: this.intervalMs,
             lastUpdate: this.lastStats.timestamp,
             lastStats: this.lastStats
         };

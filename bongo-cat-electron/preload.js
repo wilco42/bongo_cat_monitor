@@ -34,12 +34,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
 
   // Event listeners
-  onSerialData: (callback) => ipcRenderer.on('serial-data', callback),
-  onConnectionChange: (callback) => ipcRenderer.on('connection-change', callback),
-  onSystemStats: (callback) => ipcRenderer.on('system-stats', callback),
-  onTypingStats: (callback) => ipcRenderer.on('typing-stats', callback),
-  onKeyboardFallback: (callback) => ipcRenderer.on('keyboard-fallback', callback),
-  onShowSettings: (callback) => ipcRenderer.on('show-settings', callback),
+  onSerialData: (callback) => ipcRenderer.on('serial-data', (_event, data) => callback(data)),
+  onConnectionChange: (callback) => ipcRenderer.on('connection-change', (_event, data) => callback(data)),
+  onSystemStats: (callback) => ipcRenderer.on('system-stats', (_event, data) => callback(data)),
+  onTypingStats: (callback) => ipcRenderer.on('typing-stats', (_event, data) => callback(data)),
+  onKeyboardFallback: (callback) => ipcRenderer.on('keyboard-fallback', (_event, data) => callback(data)),
+  onShowSettings: (callback) => ipcRenderer.on('show-settings', (_event, data) => callback(data)),
 
   // Remove listeners
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)

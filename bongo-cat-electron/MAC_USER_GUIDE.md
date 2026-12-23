@@ -1,17 +1,17 @@
 # 🐱 Bongo Cat for Mac - Installation Guide
 
 ## What You Need
-- **macOS 10.15 or newer** (works on Intel and Apple Silicon Macs)
+- **macOS 13 or newer** (works on Intel and Apple Silicon Macs)
 - **Your ESP32 Bongo Cat device** (plugged into USB)
 - **5 minutes** for setup
 
 ---
 
-## 📥 Step 1: Download the App
+## 📥 Step 1: Choose the disk image
 
-1. Go to our [Releases page](https://github.com/your-repo/releases) 
-2. Download **`Bongo-Cat-1.0.0.dmg`** (latest version)
-3. Wait for download to complete
+After building the app, open the output folder and choose the file for your Mac.
+Apple Silicon builds end in `-arm64.dmg`. Intel builds end in the version
+number followed by `.dmg`. Apple menu → About This Mac shows your chip.
 
 ---
 
@@ -41,17 +41,21 @@
 
 *After the first launch, you can open it normally by double-clicking.*
 
+Bongo Cat starts in the background by default. Click its Dock icon or
+choose **Show Bongo Cat** from the menu bar to open the window.
+
+The red close button hides the window and keeps monitoring active.
+Press **Command-Q** or choose **Quit Bongo Cat** in the menu bar to
+stop monitoring and disconnect the display.
+
 ---
 
 ## 🔑 Step 4: Grant Permissions
 
 The app will ask for permissions to work properly:
 
-### Input Monitoring Permission
-- **Why needed:** To track your typing speed
-- **When prompted:** Click **"Open System Preferences"**
-- Go to **Privacy & Security** → **Input Monitoring**
-- Check the box next to **"Bongo Cat"**
+Typing speed uses macOS aggregate key-down counts. The app does not
+read the characters you type. Navigation keys can affect the estimate.
 
 ### USB/Serial Permission  
 - **Why needed:** To communicate with your ESP32 device
@@ -62,7 +66,7 @@ The app will ask for permissions to work properly:
 ## 🎮 Step 5: Connect Your ESP32
 
 1. **Plug in** your ESP32 Bongo Cat device via USB
-2. In the app, click the **"Refresh Ports"** button
+2. Launch Bongo Cat. It connects automatically if the device is on `/dev/tty.usbserial-1120`. For other ports or if you plugged in after launch, click the **"Refresh Ports"** button
 3. **Select** your ESP32 from the dropdown (usually shows as "usbserial" or similar)
 4. Click **"Connect"**
 5. **Success!** Your Bongo Cat should start responding to your typing
@@ -87,7 +91,7 @@ The app will ask for permissions to work properly:
 - Launch the app again to re-grant permissions
 
 ### App won't start
-- Make sure you're running **macOS 10.15 or newer**
+- Make sure you're running **macOS 13 or newer**
 - Try restarting your Mac
 - Check you dragged the app to Applications folder
 

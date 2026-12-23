@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -13,7 +13,9 @@ const isDev = process.argv.includes('--dev');
 // Keep a global reference of the window object
 let mainWindow;
 let tray;
-let isQuitting = false;
+let autoStartTimer;
+let statsTimer;
+let timeTimer;
 
 // Initialize global instances
 let eventEmitter;
@@ -30,7 +32,7 @@ if (isDev) {
   console.log('Running in development mode');
 }
 
-function createWindow() {
+function createWindow(startHidden = false) {
   // Create the browser window
   mainWindow = new BrowserWindow({
     width: 400,
@@ -41,20 +43,23 @@ function createWindow() {
       nodeIntegration: false, // Security: disable node integration
       contextIsolation: true, // Security: enable context isolation
       preload: path.join(__dirname, 'preload.js'), // Use preload script
-      enableRemoteModule: false // Security: disable remote module
+      sandbox: true
     },
     icon: path.join(__dirname, 'assets', 'icons', 'icon.png'),
     show: false, // Don't show until ready
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default'
   });
 
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', event => event.preventDefault());
+
   // Load the app
   mainWindow.loadFile('renderer/index.html');
 
   // Show window when ready to prevent visual flash
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    
+    if (!startHidden) mainWindow.show();
+
     // Open DevTools in development
     if (isDev) {
       mainWindow.webContents.openDevTools();
@@ -68,7 +73,7 @@ function createWindow() {
 
   // Handle window close (minimize to tray instead of quit)
   mainWindow.on('close', (event) => {
-    if (!isQuitting && process.platform === 'darwin') {
+    if (!isQuitting() && process.platform === 'darwin') {
       event.preventDefault();
       mainWindow.hide();
     }
@@ -114,7 +119,6 @@ function createTray() {
     {
       label: 'Quit Bongo Cat',
       click: () => {
-        isQuitting = true;
         app.quit();
       }
     }
@@ -194,7 +198,7 @@ function setupEventForwarding() {
   });
   
   // FAST STATS SENDING - Responsive like Python app
-  setInterval(() => {
+  statsTimer = setInterval(() => {
     if (esp32SerialManager && esp32SerialManager.getConnectionStatus().isConnected) {
       // Send stats more frequently during active typing (like Python app)
       const isTypingActive = lastTypingStats && lastTypingStats.isActive;
@@ -203,7 +207,7 @@ function setupEventForwarding() {
   }, 1000); // 1 second for responsive animations (was 2000ms)
   
   // Auto-start monitoring when app is ready
-  setTimeout(async () => {
+  autoStartTimer = setTimeout(async () => {
     try {
       console.log('🚀 Auto-starting system monitoring...');
       if (systemMonitor) {
@@ -212,6 +216,7 @@ function setupEventForwarding() {
       }
       
       console.log('🚀 Auto-starting keyboard monitoring...');
+      if (isQuitting()) return;
       if (keyboardMonitor) {
         await keyboardMonitor.startMonitoring();
         console.log('✅ Keyboard monitoring started automatically');
@@ -236,15 +241,17 @@ function setupEventForwarding() {
 
 // App event handlers
 app.whenReady().then(() => {
+  if (isQuitting()) return;
   // Initialize modules first
   initializeModules();
   
   // Create UI
-  createWindow();
+  createWindow(!isDev && settingsManager.shouldStartMinimized());
   createTray();
 
   // Handle app activation (macOS)
   app.on('activate', () => {
+    if (isQuitting()) return;
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     } else if (mainWindow) {
@@ -261,33 +268,43 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Handle app quit
-app.on('before-quit', () => {
-  isQuitting = true;
+const isQuitting = require('./src/shutdown')(app, powerMonitor, () => {
+  clearTimeout(autoStartTimer);
+  clearInterval(statsTimer);
+  clearInterval(timeTimer);
+  return [
+    () => systemMonitor?.stopMonitoring(),
+    () => keyboardMonitor?.stopMonitoring(),
+    () => esp32SerialManager?.disconnect(),
+    () => tray?.destroy()
+  ];
 });
 
-// Security: Prevent new window creation
-app.on('web-contents-created', (event, contents) => {
-  contents.on('new-window', (event, navigationUrl) => {
-    event.preventDefault();
+function handle(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (isQuitting() || !mainWindow || event.sender !== mainWindow.webContents ||
+        !event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('IPC request denied');
+    }
+    return handler(event, ...args);
   });
-});
+}
 
 // =============================================================================
 // IPC HANDLERS - Bridge between renderer and backend modules
 // =============================================================================
 
 // App Info Handlers
-ipcMain.handle('get-app-version', () => {
+handle('get-app-version', () => {
   return app.getVersion();
 });
 
-ipcMain.handle('get-platform', () => {
+handle('get-platform', () => {
   return process.platform;
 });
 
 // Serial Communication Handlers
-ipcMain.handle('get-serial-ports', async () => {
+handle('get-serial-ports', async () => {
   try {
     if (!esp32SerialManager) {
       throw new Error('Serial manager not initialized');
@@ -299,7 +316,7 @@ ipcMain.handle('get-serial-ports', async () => {
   }
 });
 
-ipcMain.handle('connect-to-device', async (event, port) => {
+handle('connect-to-device', async (event, port) => {
   try {
     if (!esp32SerialManager) {
       throw new Error('Serial manager not initialized');
@@ -320,7 +337,7 @@ ipcMain.handle('connect-to-device', async (event, port) => {
   }
 });
 
-ipcMain.handle('disconnect-device', async () => {
+handle('disconnect-device', async () => {
   try {
     if (!esp32SerialManager) {
       throw new Error('Serial manager not initialized');
@@ -332,7 +349,7 @@ ipcMain.handle('disconnect-device', async () => {
   }
 });
 
-ipcMain.handle('send-serial-data', async (event, data) => {
+handle('send-serial-data', async (event, data) => {
   try {
     if (!esp32SerialManager) {
       throw new Error('Serial manager not initialized');
@@ -346,7 +363,7 @@ ipcMain.handle('send-serial-data', async (event, data) => {
 });
 
 // System Monitoring Handlers
-ipcMain.handle('get-system-stats', async () => {
+handle('get-system-stats', async () => {
   try {
     if (!systemMonitor) {
       throw new Error('System monitor not initialized');
@@ -358,7 +375,7 @@ ipcMain.handle('get-system-stats', async () => {
   }
 });
 
-ipcMain.handle('start-monitoring', async () => {
+handle('start-monitoring', async () => {
   try {
     if (!systemMonitor) {
       throw new Error('System monitor not initialized');
@@ -367,11 +384,12 @@ ipcMain.handle('start-monitoring', async () => {
     const updateInterval = settingsManager.getUpdateInterval();
     const result = await systemMonitor.startMonitoring(updateInterval);
     
-    if (result.success) {
+    if (result.success && !isQuitting()) {
       monitoringActive = true;
       
       // Send time updates every minute
-      setInterval(async () => {
+      clearInterval(timeTimer);
+      timeTimer = setInterval(async () => {
         if (esp32SerialManager && esp32SerialManager.getConnectionStatus().isConnected) {
           await esp32SerialManager.sendTimeUpdate();
         }
@@ -385,13 +403,14 @@ ipcMain.handle('start-monitoring', async () => {
   }
 });
 
-ipcMain.handle('stop-monitoring', async () => {
+handle('stop-monitoring', async () => {
   try {
     if (!systemMonitor) {
       throw new Error('System monitor not initialized');
     }
     
     const result = systemMonitor.stopMonitoring();
+    clearInterval(timeTimer);
     monitoringActive = false;
     
     return result;
@@ -402,7 +421,7 @@ ipcMain.handle('stop-monitoring', async () => {
 });
 
 // Keyboard Monitoring Handlers
-ipcMain.handle('start-keyboard-monitoring', async () => {
+handle('start-keyboard-monitoring', async () => {
   try {
     if (!keyboardMonitor) {
       throw new Error('Keyboard monitor not initialized');
@@ -414,7 +433,7 @@ ipcMain.handle('start-keyboard-monitoring', async () => {
   }
 });
 
-ipcMain.handle('stop-keyboard-monitoring', async () => {
+handle('stop-keyboard-monitoring', async () => {
   try {
     if (!keyboardMonitor) {
       throw new Error('Keyboard monitor not initialized');
@@ -426,7 +445,7 @@ ipcMain.handle('stop-keyboard-monitoring', async () => {
   }
 });
 
-ipcMain.handle('get-typing-stats', async () => {
+handle('get-typing-stats', async () => {
   try {
     if (!keyboardMonitor) {
       throw new Error('Keyboard monitor not initialized');
@@ -439,7 +458,7 @@ ipcMain.handle('get-typing-stats', async () => {
 });
 
 // Settings Management Handlers
-ipcMain.handle('get-settings', async () => {
+handle('get-settings', async () => {
   try {
     if (!settingsManager) {
       throw new Error('Settings manager not initialized');
@@ -451,7 +470,7 @@ ipcMain.handle('get-settings', async () => {
   }
 });
 
-ipcMain.handle('apply-settings', async (event, settings) => {
+handle('apply-settings', async (event, settings) => {
   try {
     console.log('Applying settings temporarily (not saving to disk):', settings);
     
@@ -497,7 +516,7 @@ ipcMain.handle('apply-settings', async (event, settings) => {
   }
 });
 
-ipcMain.handle('save-settings', async (event, settings) => {
+handle('save-settings', async (event, settings) => {
   try {
     if (!settingsManager) {
       throw new Error('Settings manager not initialized');
@@ -533,7 +552,7 @@ ipcMain.handle('save-settings', async (event, settings) => {
   }
 });
 
-ipcMain.handle('reset-settings', async () => {
+handle('reset-settings', async () => {
   try {
     if (!settingsManager) {
       throw new Error('Settings manager not initialized');
@@ -544,32 +563,5 @@ ipcMain.handle('reset-settings', async () => {
   } catch (error) {
     console.error('Reset settings error:', error);
     throw error;
-  }
-});
-
-
-
-// Cleanup on app quit
-app.on('before-quit', async () => {
-  isQuitting = true;
-  
-  try {
-    // Stop all monitoring
-    if (systemMonitor && systemMonitor.isActive()) {
-      systemMonitor.stopMonitoring();
-    }
-    
-    if (keyboardMonitor && keyboardMonitor.isActive()) {
-      await keyboardMonitor.stopMonitoring();
-    }
-    
-    // Disconnect ESP32
-    if (esp32SerialManager && esp32SerialManager.getConnectionStatus().isConnected) {
-      await esp32SerialManager.disconnect();
-    }
-    
-    console.log('App cleanup completed');
-  } catch (error) {
-    console.error('Error during app cleanup:', error);
   }
 });

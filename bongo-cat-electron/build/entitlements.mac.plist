@@ -14,10 +14,6 @@
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 	
-	<!-- Required for global keyboard monitoring -->
-	<key>com.apple.security.automation.apple-events</key>
-	<true/>
-	
 	<!-- Required for accessing system information -->
 	<key>com.apple.security.personal-information.system-information</key>
 	<true/>
@@ -30,6 +26,10 @@
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
 	
+	<!-- Allow V8 to allocate JIT memory under the hardened runtime -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+
 	<!-- Allow unsigned executable memory (for Node.js) -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>

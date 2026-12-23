@@ -1,5 +1,4 @@
-const { SerialPort } = require('serialport');
-const { ReadlineParser } = require('@serialport/parser-readline');
+const { SerialPort, ReadlineParser } = require('serialport');
 
 /**
  * ESP32 Serial Communication Manager
@@ -151,6 +150,7 @@ class ESP32SerialManager {
                 this.reconnectTimer = null;
             }
 
+            this.currentPortPath = null;
             await this.cleanup();
 
             this.eventEmitter.emit('connection-change', {
@@ -488,11 +488,12 @@ class ESP32SerialManager {
         });
 
         // Attempt reconnection if configured
-        if (this.reconnectAttempts < this.maxReconnectAttempts && this.currentPortPath) {
+        if (!this.reconnectTimer && this.reconnectAttempts < this.maxReconnectAttempts && this.currentPortPath) {
             this.reconnectAttempts++;
             console.log(`Attempting reconnection ${this.reconnectAttempts}/${this.maxReconnectAttempts}...`);
             
             this.reconnectTimer = setTimeout(async () => {
+                this.reconnectTimer = null;
                 try {
                     await this.connectToDevice(this.currentPortPath);
                 } catch (reconnectError) {
